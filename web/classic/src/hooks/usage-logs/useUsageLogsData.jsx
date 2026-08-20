@@ -61,6 +61,7 @@ export const useLogsData = () => {
     COST: 'cost',
     RETRY: 'retry',
     IP: 'ip',
+    RESULT: 'result',
     DETAILS: 'details',
   };
 
@@ -124,6 +125,7 @@ export const useLogsData = () => {
       [COLUMN_KEYS.COST]: true,
       [COLUMN_KEYS.RETRY]: isAdminUser,
       [COLUMN_KEYS.IP]: true,
+      [COLUMN_KEYS.RESULT]: true,
       [COLUMN_KEYS.DETAILS]: true,
     };
   };
@@ -145,6 +147,9 @@ export const useLogsData = () => {
         merged[COLUMN_KEYS.USERNAME] = false;
         merged[COLUMN_KEYS.RETRY] = false;
       }
+
+      // Ensure RESULT column is visible for all users
+      merged[COLUMN_KEYS.RESULT] = true;
 
       return merged;
     } catch (e) {

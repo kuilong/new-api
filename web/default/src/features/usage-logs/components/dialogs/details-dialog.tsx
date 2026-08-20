@@ -404,6 +404,49 @@ interface DetailsDialogProps {
   onOpenChange: (open: boolean) => void
 }
 
+function RequestResponseSection(props: { other: LogOtherData }) {
+  const { t } = useTranslation()
+  const { other } = props
+
+  const requestBody = other?.request_body
+  const responseBody = other?.response_body
+
+  if (!requestBody && !responseBody) return null
+
+  const formatJson = (data: unknown): string => {
+    if (typeof data === 'string') {
+      try {
+        const parsed = JSON.parse(data)
+        return JSON.stringify(parsed, null, 2)
+      } catch {
+        return data
+      }
+    }
+    return JSON.stringify(data, null, 2)
+  }
+
+  return (
+      <DetailSection label={t('Request / Response')}>
+        {requestBody && (
+            <div className="space-y-2">
+              <span className="text-xs text-muted-foreground">{t('Request Body')}</span>
+              <pre className="text-xs font-mono break-all max-h-40 overflow-auto bg-background/60 rounded border p-2 whitespace-pre-wrap">
+            {formatJson(requestBody)}
+          </pre>
+            </div>
+        )}
+        {responseBody && (
+            <div className="space-y-2 mt-2">
+              <span className="text-xs text-muted-foreground">{t('Response Body')}</span>
+              <pre className="text-xs font-mono break-all max-h-40 overflow-auto bg-background/60 rounded border p-2 whitespace-pre-wrap">
+            {formatJson(responseBody)}
+          </pre>
+            </div>
+        )}
+      </DetailSection>
+  )
+}
+
 export function DetailsDialog(props: DetailsDialogProps) {
   const { t } = useTranslation()
   const { copiedText, copyToClipboard } = useCopyToClipboard({ notify: false })
@@ -951,6 +994,11 @@ export function DetailsDialog(props: DetailsDialogProps) {
         {/* Token breakdown (for consume/error types with token data) */}
         {isDisplayableType(props.log.type) && other && (
           <TokenBreakdown log={props.log} other={other} />
+        )}
+
+        {/* Request/Response (admin only) */}
+        {props.isAdmin && other && (
+            <RequestResponseSection other={other} />
         )}
 
         {/* Billing breakdown (consume type) */}

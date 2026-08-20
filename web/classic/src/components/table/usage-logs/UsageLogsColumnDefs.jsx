@@ -23,7 +23,6 @@ import {
   Space,
   Tag,
   Tooltip,
-  Popover,
   Typography,
 } from '@douyinfe/semi-ui';
 import {
@@ -35,8 +34,8 @@ import {
   renderModelPriceSimple,
   renderTieredModelPriceSimple,
 } from '../../../helpers';
-import { IconHelpCircle } from '@douyinfe/semi-icons';
-import { CircleAlert, Route, Sparkles } from 'lucide-react';
+import { IconHelpCircle, IconDownload } from '@douyinfe/semi-icons';
+import { CircleAlert, Sparkles } from 'lucide-react';
 
 const colors = [
   'amber',
@@ -270,66 +269,71 @@ function renderBillingTag(record, t) {
 }
 
 function renderModelName(record, copyText, t) {
-  let other = getLogOther(record.other);
-  let modelMapped =
-    other?.is_model_mapped &&
-    other?.upstream_model_name &&
-    other?.upstream_model_name !== '';
-  if (!modelMapped) {
+//   let other = getLogOther(record.other);
+//   let modelMapped =
+//     other?.is_model_mapped &&
+//     other?.upstream_model_name &&
+//     other?.upstream_model_name !== '';
+//   if (!modelMapped) {
+//     return renderModelTag(record.model_name, {
+//       onClick: (event) => {
+//         copyText(event, record.model_name).then((r) => {});
+//       },
+//     });
+//   } else {
+//     return (
+//       <>
+//         <Space vertical align={'start'}>
+//           <Popover
+//             content={
+//               <div style={{ padding: 10 }}>
+//                 <Space vertical align={'start'}>
+//                   <div className='flex items-center'>
+//                     <Typography.Text strong style={{ marginRight: 8 }}>
+//                       {t('请求并计费模型')}:
+//                     </Typography.Text>
+//                     {renderModelTag(record.model_name, {
+//                       onClick: (event) => {
+//                         copyText(event, record.model_name).then((r) => {});
+//                       },
+//                     })}
+//                   </div>
+//                   <div className='flex items-center'>
+//                     <Typography.Text strong style={{ marginRight: 8 }}>
+//                       {t('实际模型')}:
+//                     </Typography.Text>
+//                     {renderModelTag(other.upstream_model_name, {
+//                       onClick: (event) => {
+//                         copyText(event, other.upstream_model_name).then(
+//                           (r) => {},
+//                         );
+//                       },
+//                     })}
+//                   </div>
+//                 </Space>
+//               </div>
+//             }
+//           >
+//             {renderModelTag(record.model_name, {
+//               onClick: (event) => {
+//                 copyText(event, record.model_name).then((r) => {});
+//               },
+//               suffixIcon: (
+//                 <Route
+//                   style={{ width: '0.9em', height: '0.9em', opacity: 0.75 }}
+//                 />
+//               ),
+//             })}
+//           </Popover>
+//         </Space>
+//       </>
+//     );
+//   }
     return renderModelTag(record.model_name, {
-      onClick: (event) => {
+        onClick: (event) => {
         copyText(event, record.model_name).then((r) => {});
-      },
+        },
     });
-  } else {
-    return (
-      <>
-        <Space vertical align={'start'}>
-          <Popover
-            content={
-              <div style={{ padding: 10 }}>
-                <Space vertical align={'start'}>
-                  <div className='flex items-center'>
-                    <Typography.Text strong style={{ marginRight: 8 }}>
-                      {t('请求并计费模型')}:
-                    </Typography.Text>
-                    {renderModelTag(record.model_name, {
-                      onClick: (event) => {
-                        copyText(event, record.model_name).then((r) => {});
-                      },
-                    })}
-                  </div>
-                  <div className='flex items-center'>
-                    <Typography.Text strong style={{ marginRight: 8 }}>
-                      {t('实际模型')}:
-                    </Typography.Text>
-                    {renderModelTag(other.upstream_model_name, {
-                      onClick: (event) => {
-                        copyText(event, other.upstream_model_name).then(
-                          (r) => {},
-                        );
-                      },
-                    })}
-                  </div>
-                </Space>
-              </div>
-            }
-          >
-            {renderModelTag(record.model_name, {
-              onClick: (event) => {
-                copyText(event, record.model_name).then((r) => {});
-              },
-              suffixIcon: (
-                <Route
-                  style={{ width: '0.9em', height: '0.9em', opacity: 0.75 }}
-                />
-              ),
-            })}
-          </Popover>
-        </Space>
-      </>
-    );
-  }
 }
 
 function toTokenNumber(value) {
@@ -896,6 +900,104 @@ export const getLogsColumns = ({
           }
         }
         return isAdminUser ? <div>{content}</div> : <></>;
+      },
+    },
+    {
+      key: COLUMN_KEYS.RESULT,
+      title: t('结果'),
+      dataIndex: 'result_url',
+      width: 80,
+      render: (text, record, index) => {
+        if (!(record.type === 2 || record.type === 5)) {
+          return <></>;
+        }
+        
+        // 获取 result_url，优先从 other 字段获取，其次从 response_body 中获取
+        let resultUrl = null;
+        const other = getLogOther(record.other);
+        let b64Json = null;
+        // 首先检查 other 字段中是否直接有 result_url
+        if (other?.result_url) {
+          resultUrl = other.result_url;
+        } else if (other?.response_body) {
+          // 如果 response_body 是 JSON 字符串，尝试解析它
+          try {
+            const responseBody = JSON.parse(other.response_body);
+            if (responseBody?.result_url) {
+              resultUrl = responseBody.result_url;
+            } else if (Array.isArray(responseBody?.data) && responseBody.data[0]?.url) {
+              resultUrl = responseBody.data[0].url;
+            }else if (Array.isArray(responseBody?.data) && responseBody.data[0]?.b64_json) {
+              b64Json = responseBody.data[0].b64_json;
+            }
+          } catch (e) {
+            console.error('Failed to parse response_body:', e);
+          }
+        }
+        
+        console.log('[DEBUG Result] final resultUrl:', resultUrl, 'b64Json:', !!b64Json);
+        if (!resultUrl && !b64Json) {
+          console.log('[DEBUG Result] Skipped due to resultUrl and b64Json are null');
+          return <></>;
+        }
+
+        const handleDownload = (e) => {
+          e.stopPropagation();
+          try {
+            if (b64Json) {
+              const base64Data = b64Json.replace(/^data:image\/\w+;base64,/, '');
+              const byteString = atob(base64Data);
+              const mimeType = 'image/png';
+              const ab = new ArrayBuffer(byteString.length);
+              const ia = new Uint8Array(ab);
+              for (let i = 0; i < byteString.length; i++) {
+                ia[i] = byteString.charCodeAt(i);
+              }
+              const blob = new Blob([ab], { type: mimeType });
+              const url = window.URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'result.png';
+              document.body.appendChild(a);
+              a.click();
+              window.URL.revokeObjectURL(url);
+              document.body.removeChild(a);
+              return;
+            }
+            // const response = await fetch(resultUrl);
+            // if (!response.ok) {
+            //   throw new Error('Download failed');
+            // }
+            // const blob = await response.blob();
+            // const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            // a.href = url;
+            a.href = resultUrl;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+
+            // const urlParts = resultUrl.split('/');
+            // const filename = urlParts[urlParts.length - 1] || 'result';
+            
+            // a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            // window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+          } catch (error) {
+            console.error('Download error:', error);
+          }
+        };
+
+        return (
+          <Tooltip content={t('下载结果')}>
+            <IconDownload
+              onClick={handleDownload}
+              style={{ cursor: 'pointer', color: '#3b82f6' }}
+              size="large"
+            />
+          </Tooltip>
+        );
       },
     },
     {

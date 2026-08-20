@@ -286,7 +286,7 @@ function App() {
           }
         />
         <Route
-          path='/console'
+          path='/console/log'
           element={
             <PrivateRoute>
               <Suspense fallback={<Loading></Loading>} key={location.pathname}>

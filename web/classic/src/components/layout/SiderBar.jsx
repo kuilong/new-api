@@ -42,7 +42,7 @@ const routerMap = {
   midjourney: '/console/midjourney',
   setting: '/console/setting',
   about: '/about',
-  detail: '/console',
+  detail: '/console/log',
   pricing: '/pricing',
   task: '/console/task',
   models: '/console/models',

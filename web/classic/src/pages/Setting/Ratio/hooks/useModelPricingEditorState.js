@@ -123,14 +123,19 @@ const normalizeCompletionRatioMeta = (rawMeta) => {
 
 const buildModelState = (name, sourceMaps) => {
   const billingMode = sourceMaps.ModelBillingMode?.[name];
+  const fullBillingExpr = sourceMaps.ModelBillingExpr?.[name] || '';
+  
   if (billingMode === 'tiered_expr') {
-    const fullBillingExpr = sourceMaps.ModelBillingExpr?.[name] || '';
     const { billingExpr, requestRuleExpr } =
       splitBillingExprAndRequestRules(fullBillingExpr);
+    
+    // 判断是否为参数定价模式（表达式包含 param() 函数）
+    const isParamPricing = billingExpr.includes('param(');
+    
     return {
       ...EMPTY_MODEL,
       name,
-      billingMode: 'tiered_expr',
+      billingMode: isParamPricing ? 'param_pricing' : 'tiered_expr',
       billingExpr,
       requestRuleExpr,
       rawRatios: { ...EMPTY_MODEL.rawRatios },
@@ -1040,7 +1045,7 @@ export function useModelPricingEditorState({
       };
 
       for (const model of models) {
-        if (model.billingMode === 'tiered_expr') {
+        if (model.billingMode === 'tiered_expr' || model.billingMode === 'param_pricing') {
           const finalBillingExpr = combineBillingExpr(
             model.billingExpr,
             model.requestRuleExpr,

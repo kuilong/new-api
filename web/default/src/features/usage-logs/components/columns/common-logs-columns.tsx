@@ -18,7 +18,7 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { useState } from 'react'
 import { type ColumnDef } from '@tanstack/react-table'
-import { CircleAlert, GitBranch, Sparkles, KeyRound } from 'lucide-react'
+import { CircleAlert, GitBranch, Sparkles, KeyRound, Download } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { getUserAvatarFallback, getUserAvatarStyle } from '@/lib/avatar'
 import { formatBillingCurrencyFromUSD } from '@/lib/currency'
@@ -41,6 +41,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { StatusBadge, type StatusBadgeProps } from '@/components/status-badge'
+import { Button } from '@/components/ui/button'
 import { LOG_TYPE_ALL_VALUE } from '../../constants'
 import type { UsageLog } from '../../data/schema'
 import {
@@ -804,6 +805,71 @@ export function useCommonLogsColumns(isAdmin: boolean): ColumnDef<UsageLog>[] {
           </div>
         )
       },
+    },
+
+    {
+      accessorKey: 'result_url',
+      header: t('Result'),
+      cell: function ResultCell({ row }) {
+        const log = row.original
+        if (!isDisplayableLogType(log.type)) return null
+
+        const other = parseLogOther(log.other)
+        const resultUrl = other?.result_url
+
+        if (!resultUrl) return null
+
+        const handleDownload = async (e: React.MouseEvent) => {
+          e.stopPropagation()
+          try {
+            const response = await fetch(resultUrl)
+            if (!response.ok) {
+              throw new Error('Download failed')
+            }
+            const blob = await response.blob()
+            const url = window.URL.createObjectURL(blob)
+            const a = document.createElement('a')
+            a.href = url
+            
+            // Extract filename from URL or use default
+            const urlParts = resultUrl.split('/')
+            const filename = urlParts[urlParts.length - 1] || 'result'
+            
+            a.download = filename
+            document.body.appendChild(a)
+            a.click()
+            window.URL.revokeObjectURL(url)
+            document.body.removeChild(a)
+          } catch (error) {
+            console.error('Download error:', error)
+          }
+        }
+
+        return (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type='button'
+                    variant='ghost'
+                    size='sm'
+                    className='h-7 w-7 p-0'
+                    onClick={handleDownload}
+                    title={t('Download result')}
+                  >
+                    <Download className='size-4' />
+                  </Button>
+                }
+              />
+              <TooltipContent>
+                <p>{t('Download result')}</p>
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )
+      },
+      size: 80,
     },
 
     {

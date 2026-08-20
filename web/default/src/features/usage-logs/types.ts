@@ -209,6 +209,8 @@ export interface LogOtherData {
   subscription_consumed?: number
   subscription_remain?: number
   subscription_total?: number
+  // Result URL for file download (e.g., video generation results)
+  result_url?: string
 }
 
 /**
