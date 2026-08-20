@@ -268,6 +268,20 @@ func ListModels(c *gin.Context, modelType int) {
 		}
 	}
 
+	// Filter: only return models that exist in pricing data
+	pricingModels := model.GetPricing()
+	pricingModelSet := make(map[string]bool, len(pricingModels))
+	for _, p := range pricingModels {
+		pricingModelSet[p.ModelName] = true
+	}
+	filteredNames := make([]string, 0, len(userModelNames))
+	for _, name := range userModelNames {
+		if pricingModelSet[name] {
+			filteredNames = append(filteredNames, name)
+		}
+	}
+	userModelNames = filteredNames
+
 	ownerByModel := map[string]string{}
 	if len(ownerGroups) > 0 {
 		ownerByModel = getPreferredModelOwners(userModelNames, ownerGroups)

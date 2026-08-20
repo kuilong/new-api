@@ -213,7 +213,15 @@ func TestListModelsTokenLimitIncludesTieredBillingModel(t *testing.T) {
 		"zz-token-tiered-visible-model":    `tier("base", p * 1 + c * 2)`,
 		"zz-token-tiered-empty-expr-model": "",
 	})
-	setupModelListControllerTestDB(t)
+	db := setupModelListControllerTestDB(t)
+
+	// Create ability records so models appear in pricing data.
+	// The pricing filter requires ability records; billing config is tested separately.
+	require.NoError(t, db.Create(&[]model.Ability{
+		{Group: "default", Model: "zz-token-tiered-visible-model", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "zz-token-tiered-empty-expr-model", ChannelId: 1, Enabled: true},
+		{Group: "default", Model: "zz-token-tiered-missing-expr-model", ChannelId: 1, Enabled: true},
+	}).Error)
 
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
@@ -234,4 +242,50 @@ func TestListModelsTokenLimitIncludesTieredBillingModel(t *testing.T) {
 	require.NotContains(t, ids, "zz-token-tiered-empty-expr-model")
 	require.NotContains(t, ids, "zz-token-tiered-missing-expr-model")
 	require.NotContains(t, ids, "zz-token-unpriced-model")
+}
+
+// TestListModelsOnlyReturnsPricedModels verifies that /v1/models only returns
+// models that have corresponding pricing data. A model with billing config but
+// no ability record (thus absent from pricing) must be excluded.
+func TestListModelsOnlyReturnsPricedModels(t *testing.T) {
+	withSelfUseModeDisabled(t)
+	withTieredBillingConfig(t, map[string]string{
+		"zz-priced-model":     "tiered_expr",
+		"zz-no-pricing-model": "tiered_expr",
+	}, map[string]string{
+		"zz-priced-model":     `tier("base", p * 1 + c * 2)`,
+		"zz-no-pricing-model": `tier("base", p * 1 + c * 2)`,
+	})
+
+	db := setupModelListControllerTestDB(t)
+
+	// Create user in "default" group
+	require.NoError(t, db.Create(&model.User{
+		Id:       2001,
+		Username: "pricing-filter-user",
+		Password: "password",
+		Group:    "default",
+		Status:   common.UserStatusEnabled,
+	}).Error)
+
+	// Only create ability for zz-priced-model.
+	// zz-no-pricing-model has billing config but no ability → no pricing data.
+	require.NoError(t, db.Create(&model.Ability{
+		Group:     "default",
+		Model:     "zz-priced-model",
+		ChannelId: 1,
+		Enabled:   true,
+	}).Error)
+
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+	ctx.Set("id", 2001)
+	common.SetContextKey(ctx, constant.ContextKeyUserGroup, "default")
+
+	ListModels(ctx, constant.ChannelTypeOpenAI)
+
+	ids := decodeListModelsResponse(t, recorder)
+	require.Contains(t, ids, "zz-priced-model", "model with pricing data should be returned")
+	require.NotContains(t, ids, "zz-no-pricing-model", "model without pricing data should be filtered out")
 }
