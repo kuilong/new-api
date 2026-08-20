@@ -1,73 +1,39 @@
-# Frontend Development - Backend built from local source
+# New-API Docker Compose Configuration
+# 
+# Quick Start:
+#   1. docker-compose up -d
+#   2. Access at http://localhost:3000
 #
-# Usage:
-#   1. docker compose -f docker-compose.dev.yml up -d
-#   2. cd web && bun install && bun run dev
-#   3. Open http://localhost:3001 (Rsbuild dev server, API auto-proxied to :3000)
-#
-# Rebuild backend after Go code changes:
-#   docker compose -f docker-compose.dev.yml up -d --build new-api
-#
-# Stop:
-#   docker compose -f docker-compose.dev.yml down
-#
-# Reset data:
-#   docker compose -f docker-compose.dev.yml down -v
+# ⚠️  IMPORTANT: Change all default passwords before deploying to production!
+
+version: '3.4'
 
 services:
   new-api:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    image: new-api-dev:local
-    container_name: new-api-dev
-    restart: unless-stopped
+    image: calciumion/new-api:latest
+    container_name: new-api
+    restart: always
+    command: --log-dir /app/logs
     ports:
       - "3000:3000"
     volumes:
-      - dev_data:/data
+      - ./data:/data
+      - ./logs:/app/logs
     environment:
-      - SQL_DSN=postgresql://root:123456@postgres:5432/new-api
-      - REDIS_CONN_STRING=redis://redis
+      - SQL_DSN=newapi_user:1992Aa1122@tcp(rm-2zet9a9gsbai1i1xz4o.mysql.rds.aliyuncs.com:3306)/newapi_db?parseTime=true
+      - REDIS_CONN_STRING=redis://newapi:1992Aa1122@r-bp1jkfvdn1k0mrsq4u.redis.rds.aliyuncs.com:6379/0
       - TZ=Asia/Shanghai
+      - ERROR_LOG_ENABLED=true
       - BATCH_UPDATE_ENABLED=true
-    depends_on:
-      redis:
-        condition: service_started
-      postgres:
-        condition: service_healthy
+      - NODE_NAME=new-api-node-1
     networks:
-      - dev-network
-
-  redis:
-    image: redis:7-alpine
-    container_name: new-api-dev-redis
-    restart: unless-stopped
-    networks:
-      - dev-network
-
-  postgres:
-    image: postgres:15-alpine
-    container_name: new-api-dev-pg
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: root
-      POSTGRES_PASSWORD: 123456
-      POSTGRES_DB: new-api
-    volumes:
-      - dev_pg_data:/var/lib/postgresql/data
-    networks:
-      - dev-network
+      - new-api-network
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U root -d new-api"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
-volumes:
-  dev_data:
-  dev_pg_data:
+      test: ["CMD-SHELL", "wget -q -O - http://localhost:3000/api/status | grep -o '\"success\":\\s*true' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
 networks:
-  dev-network:
+  new-api-network:
     driver: bridge
