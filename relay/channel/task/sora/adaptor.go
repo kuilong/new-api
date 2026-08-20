@@ -2,6 +2,7 @@ package sora
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -24,14 +25,10 @@ import (
 	"github.com/tidwall/sjson"
 )
 
-// ============================
-// Request / Response structures
-// ============================
-
 type ContentItem struct {
-	Type     string    `json:"type"`                // "text" or "image_url"
-	Text     string    `json:"text,omitempty"`      // for text type
-	ImageURL *ImageURL `json:"image_url,omitempty"` // for image_url type
+	Type     string    `json:"type"`
+	Text     string    `json:"text,omitempty"`
+	ImageURL *ImageURL `json:"image_url,omitempty"`
 }
 
 type ImageURL struct {
@@ -39,27 +36,37 @@ type ImageURL struct {
 }
 
 type responseTask struct {
-	ID                 string `json:"id"`
-	TaskID             string `json:"task_id,omitempty"` //兼容旧接口
-	Object             string `json:"object"`
-	Model              string `json:"model"`
-	Status             string `json:"status"`
-	Progress           int    `json:"progress"`
-	CreatedAt          int64  `json:"created_at"`
-	CompletedAt        int64  `json:"completed_at,omitempty"`
-	ExpiresAt          int64  `json:"expires_at,omitempty"`
-	Seconds            string `json:"seconds,omitempty"`
-	Size               string `json:"size,omitempty"`
-	RemixedFromVideoID string `json:"remixed_from_video_id,omitempty"`
+	ID                 string      `json:"id"`
+	TaskID             string      `json:"task_id,omitempty"`
+	Object             string      `json:"object"`
+	Model              string      `json:"model"`
+	Status             string      `json:"status"`
+	Progress           interface{} `json:"progress"`
+	CreatedAt          int64       `json:"created_at"`
+	CompletedAt        int64       `json:"completed_at,omitempty"`
+	ExpiresAt          int64       `json:"expires_at,omitempty"`
+	Seconds            string      `json:"seconds,omitempty"`
+	Size               string      `json:"size,omitempty"`
+	RemixedFromVideoID string      `json:"remixed_from_video_id,omitempty"`
 	Error              *struct {
 		Message string `json:"message"`
 		Code    string `json:"code"`
 	} `json:"error,omitempty"`
+	Data       *responseTaskData `json:"data,omitempty"`
+	FailReason string            `json:"fail_reason,omitempty"`
+	ResultURL  string            `json:"result_url,omitempty"`
+	VideoURL   string            `json:"video_url,omitempty"`
+	Url        string            `json:"url,omitempty"`
 }
 
-// ============================
-// Adaptor implementation
-// ============================
+type responseTaskData struct {
+	Status   string      `json:"status"`
+	Progress interface{} `json:"progress"`
+	Error    *struct {
+		Message string `json:"message"`
+		Code    string `json:"code"`
+	} `json:"error,omitempty"`
+}
 
 type TaskAdaptor struct {
 	taskcommon.BaseBilling
@@ -82,7 +89,6 @@ func validateRemixRequest(c *gin.Context) *dto.TaskError {
 	if strings.TrimSpace(req.Prompt) == "" {
 		return service.TaskErrorWrapperLocal(fmt.Errorf("field prompt is required"), "invalid_request", http.StatusBadRequest)
 	}
-	// 存储原始请求到 context，与 ValidateMultipartDirect 路径保持一致
 	c.Set("task_request", req)
 	return nil
 }
@@ -94,10 +100,12 @@ func (a *TaskAdaptor) ValidateRequestAndSetAction(c *gin.Context, info *relaycom
 	return relaycommon.ValidateMultipartDirect(c, info)
 }
 
-// EstimateBilling 根据用户请求的 seconds 和 size 计算 OtherRatios。
 func (a *TaskAdaptor) EstimateBilling(c *gin.Context, info *relaycommon.RelayInfo) map[string]float64 {
-	// remix 路径的 OtherRatios 已在 ResolveOriginTask 中设置
 	if info.Action == constant.TaskActionRemix {
+		return nil
+	}
+
+	if info.PriceData.UsePrice {
 		return nil
 	}
 
@@ -136,7 +144,6 @@ func (a *TaskAdaptor) BuildRequestURL(info *relaycommon.RelayInfo) (string, erro
 	return fmt.Sprintf("%s/v1/videos", a.baseURL), nil
 }
 
-// BuildRequestHeader sets required headers.
 func (a *TaskAdaptor) BuildRequestHeader(c *gin.Context, req *http.Request, info *relaycommon.RelayInfo) error {
 	req.Header.Set("Authorization", "Bearer "+a.apiKey)
 	req.Header.Set("Content-Type", c.Request.Header.Get("Content-Type"))
@@ -192,7 +199,6 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 					buf512 := make([]byte, 512)
 					n, _ := io.ReadFull(f, buf512)
 					ct = http.DetectContentType(buf512[:n])
-					// Re-open after sniffing so the full content is copied below
 					f.Close()
 					f, err = fh.Open()
 					if err != nil {
@@ -219,12 +225,10 @@ func (a *TaskAdaptor) BuildRequestBody(c *gin.Context, info *relaycommon.RelayIn
 	return common.ReaderOnly(storage), nil
 }
 
-// DoRequest delegates to common helper.
 func (a *TaskAdaptor) DoRequest(c *gin.Context, info *relaycommon.RelayInfo, requestBody io.Reader) (*http.Response, error) {
 	return channel.DoTaskApiRequest(a, c, info, requestBody)
 }
 
-// DoResponse handles upstream response, returns taskID etc.
 func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *relaycommon.RelayInfo) (taskID string, taskData []byte, taskErr *dto.TaskError) {
 	responseBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -233,7 +237,6 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 	}
 	_ = resp.Body.Close()
 
-	// Parse Sora response
 	var dResp responseTask
 	if err := common.Unmarshal(responseBody, &dResp); err != nil {
 		taskErr = service.TaskErrorWrapper(errors.Wrapf(err, "body: %s", responseBody), "unmarshal_response_body_failed", http.StatusInternalServerError)
@@ -249,14 +252,12 @@ func (a *TaskAdaptor) DoResponse(c *gin.Context, resp *http.Response, info *rela
 		return
 	}
 
-	// 使用公开 task_xxxx ID 返回给客户端
 	dResp.ID = info.PublicTaskID
 	dResp.TaskID = info.PublicTaskID
 	c.JSON(http.StatusOK, dResp)
 	return upstreamID, responseBody, nil
 }
 
-// FetchTask fetch task status
 func (a *TaskAdaptor) FetchTask(baseUrl, key string, body map[string]any, proxy string) (*http.Response, error) {
 	taskID, ok := body["task_id"].(string)
 	if !ok {
@@ -297,25 +298,89 @@ func (a *TaskAdaptor) ParseTaskResult(respBody []byte) (*relaycommon.TaskInfo, e
 		Code: 0,
 	}
 
-	switch resTask.Status {
+	status := strings.ToLower(resTask.Status)
+	if status == "" && resTask.Data != nil {
+		status = strings.ToLower(resTask.Data.Status)
+	}
+
+	switch status {
 	case "queued", "pending":
 		taskResult.Status = model.TaskStatusQueued
 	case "processing", "in_progress":
 		taskResult.Status = model.TaskStatusInProgress
-	case "completed":
+	case "completed", "success":
 		taskResult.Status = model.TaskStatusSuccess
-		// Url intentionally left empty — the caller constructs the proxy URL using the public task ID
-	case "failed", "cancelled":
+	case "failed", "cancelled", "failure":
 		taskResult.Status = model.TaskStatusFailure
 		if resTask.Error != nil {
 			taskResult.Reason = resTask.Error.Message
+		} else if resTask.Data != nil && resTask.Data.Error != nil {
+			taskResult.Reason = resTask.Data.Error.Message
+		} else if resTask.FailReason != "" {
+			taskResult.Reason = resTask.FailReason
 		} else {
 			taskResult.Reason = "task failed"
 		}
-	default:
+	case "submitted":
+		taskResult.Status = model.TaskStatusSubmitted
 	}
-	if resTask.Progress > 0 && resTask.Progress < 100 {
-		taskResult.Progress = fmt.Sprintf("%d%%", resTask.Progress)
+
+	if resTask.Progress != nil {
+		var progress int64
+		switch v := resTask.Progress.(type) {
+		case float64:
+			progress = int64(v)
+		case string:
+			if p, err := strconv.ParseInt(v, 10, 64); err == nil {
+				progress = p
+			}
+		case json.Number:
+			if p, err := strconv.ParseInt(v.String(), 10, 64); err == nil {
+				progress = p
+			}
+		}
+		if progress > 0 && progress < 100 {
+			taskResult.Progress = fmt.Sprintf("%d%%", progress)
+		}
+	}
+
+	if taskResult.Progress == "" && resTask.Data != nil && resTask.Data.Progress != nil {
+		var progress int64
+		switch v := resTask.Data.Progress.(type) {
+		case float64:
+			progress = int64(v)
+		case string:
+			if p, err := strconv.ParseInt(v, 10, 64); err == nil {
+				progress = p
+			}
+		case json.Number:
+			if p, err := strconv.ParseInt(v.String(), 10, 64); err == nil {
+				progress = p
+			}
+		}
+		if progress > 0 && progress < 100 {
+			taskResult.Progress = fmt.Sprintf("%d%%", progress)
+		}
+	}
+
+	if taskResult.Status == model.TaskStatusSuccess {
+		if resTask.ResultURL != "" {
+			taskResult.Url = resTask.ResultURL
+		} else if resTask.VideoURL != "" {
+			taskResult.Url = resTask.VideoURL
+		} else if resTask.Url != "" {
+			taskResult.Url = resTask.Url
+		}
+	}
+
+	if taskResult.Status == model.TaskStatusSuccess {
+		if resTask.ResultURL != "" {
+			taskResult.Url = resTask.ResultURL
+		} else if resTask.VideoURL != "" {
+			taskResult.Url = resTask.VideoURL
+		} else if resTask.Url != "" {
+			taskResult.Url = resTask.Url
+		}
 	}
 
 	return &taskResult, nil

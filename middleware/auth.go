@@ -321,6 +321,10 @@ func TokenAuth() func(c *gin.Context) {
 				c.Request.Header.Set("Authorization", "Bearer "+xGoogKey)
 			}
 		}
+		// 从query参数token中获取API key（用于视频代理等场景）
+		if tokenKey := c.Query("token"); tokenKey != "" && c.Request.Header.Get("Authorization") == "" {
+			c.Request.Header.Set("Authorization", "Bearer "+tokenKey)
+		}
 		key := c.Request.Header.Get("Authorization")
 		parts := make([]string, 0)
 		if strings.HasPrefix(key, "Bearer ") || strings.HasPrefix(key, "bearer ") {

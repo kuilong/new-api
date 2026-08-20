@@ -412,9 +412,9 @@ func updateVideoSingleTask(ctx context.Context, adaptor TaskPollingAdaptor, ch *
 				// 其他错误认为是任务失败，记录错误信息并更新任务状态
 				taskResult = relaycommon.FailTaskInfo("upstream returned error")
 			} else {
-				// unknown error format, log original response
-				logger.LogError(ctx, fmt.Sprintf("Task %s returned empty status with unrecognized error format, response: %s", taskId, string(responseBody)))
-				taskResult = relaycommon.FailTaskInfo("upstream returned unrecognized message")
+				// unknown error format, skip this poll cycle and wait for next round
+				logger.LogWarn(ctx, fmt.Sprintf("Task %s returned empty status with unrecognized error format, response: %s, skipping this poll cycle", taskId, string(responseBody)))
+				return nil
 			}
 		}
 	}

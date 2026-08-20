@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -19,7 +20,10 @@ import (
 	relayconstant "github.com/QuantumNous/new-api/relay/constant"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/billing_setting"
 	"github.com/gin-gonic/gin"
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 )
 
 type TaskSubmitResult struct {
@@ -187,17 +191,20 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	// 5. 计费估算：让适配器根据用户请求提供 OtherRatios（时长、分辨率等）
 	//    必须在 ModelPriceHelperPerCall 之后调用（它会重建 PriceData）。
 	//    ResolveOriginTask 可能已在 remix 路径中预设了 OtherRatios，此处合并。
-	if estimatedRatios := adaptor.EstimateBilling(c, info); len(estimatedRatios) > 0 {
-		for k, v := range estimatedRatios {
-			info.PriceData.AddOtherRatio(k, v)
+	//    注意：tiered_expr 模式下表达式已包含所有计费逻辑，不应再应用额外倍率
+	if billing_setting.GetBillingMode(modelName) != billing_setting.BillingModeTieredExpr {
+		if estimatedRatios := adaptor.EstimateBilling(c, info); len(estimatedRatios) > 0 {
+			for k, v := range estimatedRatios {
+				info.PriceData.AddOtherRatio(k, v)
+			}
 		}
-	}
 
-	// 6. 将 OtherRatios 应用到基础额度
-	if !common.StringsContains(constant.TaskPricePatches, modelName) {
-		for _, ra := range info.PriceData.OtherRatios {
-			if ra != 1.0 {
-				info.PriceData.Quota = int(float64(info.PriceData.Quota) * ra)
+		// 6. 将 OtherRatios 应用到基础额度
+		if !common.StringsContains(constant.TaskPricePatches, modelName) {
+			for _, ra := range info.PriceData.OtherRatios {
+				if ra != 1.0 {
+					info.PriceData.Quota = int(float64(info.PriceData.Quota) * ra)
+				}
 			}
 		}
 	}
@@ -381,6 +388,7 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 	// Gemini/Vertex 支持实时查询：用户 fetch 时直接从上游拉取最新状态
 	if realtimeResp := tryRealtimeFetch(originTask, isOpenAIVideoAPI); len(realtimeResp) > 0 {
 		respBody = realtimeResp
+		respBody = replaceResultURLWithProxyURL(respBody, c, taskId)
 		return
 	}
 
@@ -398,6 +406,7 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 				return
 			}
 			respBody = openAIVideoData
+			respBody = replaceResultURLWithProxyURL(respBody, c, taskId)
 			return
 		}
 		taskResp = service.TaskErrorWrapperLocal(fmt.Errorf("not_implemented:%s", originTask.Platform), "not_implemented", http.StatusNotImplemented)
@@ -412,7 +421,110 @@ func videoFetchByIDRespBodyBuilder(c *gin.Context) (respBody []byte, taskResp *d
 	if err != nil {
 		taskResp = service.TaskErrorWrapper(err, "marshal_response_failed", http.StatusInternalServerError)
 	}
+	respBody = replaceResultURLWithProxyURL(respBody, c, taskId)
 	return
+}
+
+func replaceResultURLWithProxyURL(respBody []byte, c *gin.Context, taskId string) []byte {
+	if len(respBody) == 0 {
+		return respBody
+	}
+
+	// 优先从 result_url 字段获取原始视频 URL
+	var originalURL string
+	resultURLPaths := []string{"result_url", "data.result_url", "video_url", "data.video_url", "output.result_url", "output.video_url"}
+	for _, path := range resultURLPaths {
+		if val := gjson.GetBytes(respBody, path); val.Exists() && val.String() != "" {
+			originalURL = val.String()
+			break
+		}
+	}
+
+	// 如果没有找到原始 URL，直接返回
+	if originalURL == "" {
+		return respBody
+	}
+
+	scheme := c.Request.Header.Get("X-Forwarded-Proto")
+	if scheme == "" {
+		if c.Request.TLS != nil {
+			scheme = "https"
+		} else {
+			scheme = "http"
+		}
+	}
+
+	apiKey := c.GetString("token")
+	proxyURL := fmt.Sprintf("%s://%s/v1/videos/%s/content", scheme, c.Request.Host, taskId)
+	if apiKey != "" {
+		proxyURL += "?token=" + apiKey
+	}
+
+	// 替换所有可能的 URL 字段路径（包括嵌套的 data.data）
+	urlFields := []string{
+		"result_url", "data.result_url", "data.data.result_url", "output.result_url",
+		"video_url", "data.video_url", "data.data.video_url", "output.video_url",
+		"url", "data.url", "data.data.url", "output.url",
+		"content_url", "data.content_url", "data.data.content_url", "output.content_url",
+		"output_url", "data.output_url", "data.data.output_url",
+		"download_url", "data.download_url", "data.data.download_url",
+		"file_url", "data.file_url", "data.data.file_url",
+	}
+
+	for _, path := range urlFields {
+		if gjson.GetBytes(respBody, path).Exists() {
+			respBody, _ = sjson.SetBytes(respBody, path, proxyURL)
+		}
+	}
+
+	// 替换数组中的 URL（如 data.urls, data.data.urls）
+	arrayPaths := []string{"urls", "data.urls", "data.data.urls", "video_urls", "data.video_urls"}
+	for _, path := range arrayPaths {
+		if gjson.GetBytes(respBody, path).Exists() {
+			respBody = replaceURLsInArray(respBody, path, originalURL, proxyURL)
+		}
+	}
+
+	// 递归遍历 JSON，将所有包含原始 URL 的字符串值替换为代理 URL
+	respBody = replaceAllURLsInJSON(respBody, originalURL, proxyURL)
+
+	return respBody
+}
+
+func replaceURLsInArray(data []byte, path string, originalURL, proxyURL string) []byte {
+	arr := gjson.GetBytes(data, path)
+	if !arr.IsArray() {
+		return data
+	}
+
+	for _, item := range arr.Array() {
+		if item.Type == gjson.String && strings.Contains(item.Str, originalURL) {
+			newArray := make([]interface{}, 0)
+			for _, v := range arr.Array() {
+				if v.Str == item.Str {
+					newArray = append(newArray, proxyURL)
+				} else {
+					newArray = append(newArray, v.Value())
+				}
+			}
+			newData, _ := sjson.Set(string(data), path, newArray)
+			return []byte(newData)
+		}
+	}
+
+	return data
+}
+
+func replaceAllURLsInJSON(data []byte, originalURL, proxyURL string) []byte {
+	escapedURL := regexp.QuoteMeta(originalURL)
+	pattern := `"([^"]*` + escapedURL + `[^"]*)"`
+
+	re := regexp.MustCompile(pattern)
+	data = re.ReplaceAllFunc(data, func(match []byte) []byte {
+		return []byte(strings.Replace(string(match), originalURL, proxyURL, -1))
+	})
+
+	return data
 }
 
 // tryRealtimeFetch 尝试从上游实时拉取 Gemini/Vertex 任务状态。
