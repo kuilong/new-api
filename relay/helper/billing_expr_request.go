@@ -51,14 +51,49 @@ func BuildBillingExprRequestInputFromRequest(request dto.Request, headers map[st
 }
 
 func readIncomingBillingExprBody(c *gin.Context) ([]byte, error) {
-	if c == nil || c.Request == nil || !isJSONContentType(c.Request.Header.Get("Content-Type")) {
+	if c == nil || c.Request == nil {
 		return nil, nil
 	}
-	storage, err := common.GetBodyStorage(c)
+
+	contentType := c.Request.Header.Get("Content-Type")
+
+	// Handle JSON content type
+	if isJSONContentType(contentType) {
+		storage, err := common.GetBodyStorage(c)
+		if err != nil {
+			return nil, err
+		}
+		return storage.Bytes()
+	}
+
+	// Handle multipart/form-data content type
+	if isMultipartFormContentType(contentType) {
+		return readMultipartFormAsJSON(c)
+	}
+
+	return nil, nil
+}
+
+// readMultipartFormAsJSON parses multipart form data and converts it to JSON bytes
+// so that billing expressions can use param() to access form fields
+func readMultipartFormAsJSON(c *gin.Context) ([]byte, error) {
+	form, err := common.ParseMultipartFormReusable(c)
 	if err != nil {
 		return nil, err
 	}
-	return storage.Bytes()
+
+	// Build a map from form values
+	formMap := make(map[string]interface{})
+	for key, vals := range form.Value {
+		if len(vals) == 1 {
+			formMap[key] = vals[0]
+		} else {
+			formMap[key] = vals
+		}
+	}
+
+	// Convert to JSON
+	return common.Marshal(formMap)
 }
 
 func cloneRequestInput(src billingexpr.RequestInput) billingexpr.RequestInput {
@@ -74,6 +109,11 @@ func cloneRequestInput(src billingexpr.RequestInput) billingexpr.RequestInput {
 func isJSONContentType(contentType string) bool {
 	contentType = strings.ToLower(strings.TrimSpace(contentType))
 	return strings.HasPrefix(contentType, "application/json")
+}
+
+func isMultipartFormContentType(contentType string) bool {
+	contentType = strings.ToLower(strings.TrimSpace(contentType))
+	return strings.HasPrefix(contentType, "multipart/form-data")
 }
 
 func cloneStringMap(src map[string]string) map[string]string {

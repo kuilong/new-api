@@ -1,6 +1,7 @@
 package helper
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -182,6 +183,29 @@ func GetAndValidOpenAIImageRequest(c *gin.Context, relayMode int) (*dto.ImageReq
 			if hasWatermark {
 				watermark := formData.Get("watermark") == "true"
 				imageRequest.Watermark = &watermark
+			}
+
+			// Extract extra fields (like resolution, duration) for billing expression
+			knownFields := map[string]bool{
+				"prompt":    true,
+				"model":     true,
+				"n":         true,
+				"quality":   true,
+				"size":      true,
+				"stream":    true,
+				"image":     true,
+				"watermark": true,
+			}
+			imageRequest.Extra = make(map[string]json.RawMessage)
+			for key, vals := range formData {
+				if !knownFields[key] {
+					if len(vals) == 1 {
+						imageRequest.Extra[key] = json.RawMessage(vals[0])
+					} else {
+						jsonData, _ := json.Marshal(vals)
+						imageRequest.Extra[key] = json.RawMessage(jsonData)
+					}
+				}
 			}
 			break
 		}

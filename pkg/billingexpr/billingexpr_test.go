@@ -915,6 +915,130 @@ func TestImageAudioZero(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
+// Parameter pricing tests for video/API calls
+// ---------------------------------------------------------------------------
+
+func TestParamPricing_VideoResolution480p(t *testing.T) {
+	exprStr := `(param("resolution") == "480p" || param("size") == "480p" || param("mode") == "480p") ? tier("tier1", 1 * toNumber(coalesce(param("duration"), param("seconds")))) : (param("resolution") == "720p" || param("size") == "720p" || param("mode") == "720p") ? tier("tier2", 2 * toNumber(coalesce(param("duration"), param("seconds")))) : tier("default", 3)`
+	cost, trace, err := billingexpr.RunExprWithRequest(
+		exprStr,
+		billingexpr.TokenParams{},
+		billingexpr.RequestInput{
+			Body: []byte(`{"resolution":"480p","duration":4}`),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(cost-4.0) > 1e-6 {
+		t.Errorf("cost = %f, want 4.0 (480p @ $1/s * 4s)", cost)
+	}
+	if trace.MatchedTier != "tier1" {
+		t.Errorf("tier = %q, want tier1", trace.MatchedTier)
+	}
+}
+
+func TestParamPricing_VideoResolution720p(t *testing.T) {
+	exprStr := `(param("resolution") == "480p" || param("size") == "480p" || param("mode") == "480p") ? tier("tier1", 1 * toNumber(coalesce(param("duration"), param("seconds")))) : (param("resolution") == "720p" || param("size") == "720p" || param("mode") == "720p") ? tier("tier2", 2 * toNumber(coalesce(param("duration"), param("seconds")))) : tier("default", 3)`
+	cost, trace, err := billingexpr.RunExprWithRequest(
+		exprStr,
+		billingexpr.TokenParams{},
+		billingexpr.RequestInput{
+			Body: []byte(`{"resolution":"720p","duration":5}`),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(cost-10.0) > 1e-6 {
+		t.Errorf("cost = %f, want 10.0 (720p @ $2/s * 5s)", cost)
+	}
+	if trace.MatchedTier != "tier2" {
+		t.Errorf("tier = %q, want tier2", trace.MatchedTier)
+	}
+}
+
+func TestParamPricing_VideoDefaultTier(t *testing.T) {
+	exprStr := `(param("resolution") == "480p" || param("size") == "480p" || param("mode") == "480p") ? tier("tier1", 1 * toNumber(coalesce(param("duration"), param("seconds")))) : (param("resolution") == "720p" || param("size") == "720p" || param("mode") == "720p") ? tier("tier2", 2 * toNumber(coalesce(param("duration"), param("seconds")))) : tier("default", 3)`
+	cost, trace, err := billingexpr.RunExprWithRequest(
+		exprStr,
+		billingexpr.TokenParams{},
+		billingexpr.RequestInput{
+			Body: []byte(`{"resolution":"1080p","duration":4}`),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(cost-3.0) > 1e-6 {
+		t.Errorf("cost = %f, want 3.0 (default tier)", cost)
+	}
+	if trace.MatchedTier != "default" {
+		t.Errorf("tier = %q, want default", trace.MatchedTier)
+	}
+}
+
+func TestParamPricing_VideoUsesSizeField(t *testing.T) {
+	exprStr := `(param("resolution") == "480p" || param("size") == "480p" || param("mode") == "480p") ? tier("tier1", 1 * toNumber(coalesce(param("duration"), param("seconds")))) : tier("default", 3)`
+	cost, trace, err := billingexpr.RunExprWithRequest(
+		exprStr,
+		billingexpr.TokenParams{},
+		billingexpr.RequestInput{
+			Body: []byte(`{"size":"480p","duration":3}`),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(cost-3.0) > 1e-6 {
+		t.Errorf("cost = %f, want 3.0 (size=480p @ $1/s * 3s)", cost)
+	}
+	if trace.MatchedTier != "tier1" {
+		t.Errorf("tier = %q, want tier1", trace.MatchedTier)
+	}
+}
+
+func TestParamPricing_VideoUsesModeField(t *testing.T) {
+	exprStr := `(param("resolution") == "480p" || param("size") == "480p" || param("mode") == "480p") ? tier("tier1", 1 * toNumber(coalesce(param("duration"), param("seconds")))) : tier("default", 3)`
+	cost, trace, err := billingexpr.RunExprWithRequest(
+		exprStr,
+		billingexpr.TokenParams{},
+		billingexpr.RequestInput{
+			Body: []byte(`{"mode":"480p","duration":2}`),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(cost-2.0) > 1e-6 {
+		t.Errorf("cost = %f, want 2.0 (mode=480p @ $1/s * 2s)", cost)
+	}
+	if trace.MatchedTier != "tier1" {
+		t.Errorf("tier = %q, want tier1", trace.MatchedTier)
+	}
+}
+
+func TestParamPricing_VideoUsesSecondsField(t *testing.T) {
+	exprStr := `(param("resolution") == "480p") ? tier("tier1", 1 * toNumber(coalesce(param("duration"), param("seconds")))) : tier("default", 3)`
+	cost, trace, err := billingexpr.RunExprWithRequest(
+		exprStr,
+		billingexpr.TokenParams{},
+		billingexpr.RequestInput{
+			Body: []byte(`{"resolution":"480p","seconds":6}`),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if math.Abs(cost-6.0) > 1e-6 {
+		t.Errorf("cost = %f, want 6.0 (seconds=6 @ $1/s)", cost)
+	}
+	if trace.MatchedTier != "tier1" {
+		t.Errorf("tier = %q, want tier1", trace.MatchedTier)
+	}
+}
+
+// ---------------------------------------------------------------------------
 // len variable tests — tier conditions based on context length
 // ---------------------------------------------------------------------------
 
