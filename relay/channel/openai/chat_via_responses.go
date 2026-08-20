@@ -86,6 +86,8 @@ func OaiResponsesToChatHandler(c *gin.Context, info *relaycommon.RelayInfo, resp
 		return nil, types.NewOpenAIError(err, types.ErrorCodeJsonMarshalFailed, http.StatusInternalServerError)
 	}
 
+	c.Set("response_body", string(responseBody))
+	
 	service.IOCopyBytesGracefully(c, resp, responseBody)
 	return usage, nil
 }
@@ -545,6 +547,15 @@ func OaiResponsesToChatStreamHandler(c *gin.Context, info *relaycommon.RelayInfo
 
 	if info.RelayFormat == types.RelayFormatOpenAI {
 		helper.Done(c)
+	}
+	
+	if usage != nil {
+		stop := helper.GenerateStopResponse(responseId, createAt, model, "stop")
+		if stop != nil {
+			if stopData, err := common.Marshal(stop); err == nil {
+				c.Set("response_body", string(stopData))
+			}
+		}
 	}
 	return usage, nil
 }

@@ -495,7 +495,15 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	} else {
 		client = service.GetHttpClient()
 	}
-
+	// 记录请求体
+	if req.Body != nil {
+		requestBodyBytes, readErr := io.ReadAll(req.Body)
+		if readErr == nil && len(requestBodyBytes) > 0 {
+			c.Set("request_body", string(requestBodyBytes))
+			// 重置请求体，以便后续使用
+			req.Body = io.NopCloser(strings.NewReader(string(requestBodyBytes)))
+		}
+	}
 	var stopPinger context.CancelFunc
 	if info.IsStream {
 		helper.SetEventStreamHeaders(c)
@@ -522,7 +530,15 @@ func doRequest(c *gin.Context, req *http.Request, info *common.RelayInfo) (*http
 	if resp == nil {
 		return nil, errors.New("resp is nil")
 	}
-
+	// 记录响应体（非流式响应）
+	if !info.IsStream && resp.Body != nil {
+		responseBodyBytes, readErr := io.ReadAll(resp.Body)
+		if readErr == nil && len(responseBodyBytes) > 0 {
+			c.Set("response_body", string(responseBodyBytes))
+			// 重置响应体，以便后续使用
+			resp.Body = io.NopCloser(strings.NewReader(string(responseBodyBytes)))
+		}
+	}
 	if upID := resp.Header.Get(common2.RequestIdKey); upID != "" {
 		c.Set(common2.UpstreamRequestIdKey, upID)
 	}

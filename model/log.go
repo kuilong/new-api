@@ -324,6 +324,18 @@ func RecordConsumeLog(c *gin.Context, userId int, params RecordConsumeLogParams)
 	requestId := c.GetString(common.RequestIdKey)
 	upstreamRequestId := c.GetString(common.UpstreamRequestIdKey)
 	createdAt := common.GetTimestamp()
+
+	// 添加请求体和响应体（需要在 relay 层设置到 context）
+	if params.Other == nil {
+		params.Other = make(map[string]interface{})
+	}
+
+	if requestBody, exists := c.Get("request_body"); exists {
+		params.Other["request_body"] = requestBody
+	}
+	if responseBody, exists := c.Get("response_body"); exists {
+		params.Other["response_body"] = responseBody
+	}
 	otherStr := common.MapToJsonStr(params.Other)
 	// 判断是否需要记录 IP
 	needRecordIp := false
